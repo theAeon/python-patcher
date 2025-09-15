@@ -2,7 +2,7 @@ use std::{fs, thread, sync::mpsc::{Sender, self}, path::{Path, PathBuf}};
 
 use serde::{Deserialize, Serialize};
 use anyhow::Result;
-use wry::{application::{window::Window, dpi::{PhysicalSize, PhysicalPosition}, platform::windows::EventLoopExtWindows, event_loop::EventLoopProxy, error::NotSupportedError}, webview::WebContext};
+use wry::{application::{window::Window, dpi::{PhysicalSize, PhysicalPosition}, platform::windows::EventLoopBuilderExtWindows, event_loop::EventLoopProxy, error::NotSupportedError}, webview::WebContext};
 
 use crate::{config::InstallerConfig, resources};
 
@@ -48,13 +48,13 @@ fn launch_inner(url: &str, data_directory: Option<PathBuf>, tx: Sender<EventLoop
     use wry::{
         application::{
             event::{Event, StartCause, WindowEvent},
-            event_loop::{ControlFlow, EventLoop},
+            event_loop::{ControlFlow, EventLoopBuilder},
             window::WindowBuilder,
         },
         webview::WebViewBuilder,
     };
 
-    let event_loop = EventLoop::<UserEvent>::new_any_thread();
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().with_any_thread(true).build();
 
     tx.send(event_loop.create_proxy())?;
 

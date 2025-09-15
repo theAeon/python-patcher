@@ -1,10 +1,11 @@
-use glium::glutin;
-use glium::glutin::event::{Event, WindowEvent};
-use glium::glutin::event_loop::{ControlFlow, EventLoop};
-use glium::glutin::window::WindowBuilder;
-use glium::{Display, Surface};
+use glium::glutin::surface::WindowSurface;
+use glium::Surface;
 use imgui::{Context, FontConfig, FontGlyphRanges, FontSource, Ui};
 use imgui_glium_renderer::Renderer;
+use imgui_winit_support::winit::dpi::LogicalSize;
+use imgui_winit_support::winit::event::{Event, WindowEvent};
+use imgui_winit_support::winit::event_loop::EventLoop;
+use imgui_winit_support::winit::window::{Window, WindowBuilder};
 use imgui_winit_support::{HiDpiMode, WinitPlatform};
 use wry::application::event_loop::EventLoopProxy;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,8 @@ mod clipboard;
 
 pub struct System {
 	pub event_loop: EventLoop<()>,
-	pub display: glium::Display,
+	pub window: Window,
+	pub display: glium::Display<WindowSurface>,
 	pub imgui: Context,
 	pub platform: WinitPlatform,
 	pub renderer: Renderer,
@@ -29,17 +31,17 @@ pub fn init(title: &str, window_size: [f64; 2]) -> System {
 		Some(file_name) => file_name.to_str().unwrap(),
 		None => title,
 	};
-	let event_loop = EventLoop::new();
-	let context = glutin::ContextBuilder::new().with_vsync(true);
+	let event_loop = EventLoop::new().expect("Failed to create EventLoop");
 	let builder = WindowBuilder::new()
 		.with_title(title.to_owned())
-		.with_inner_size(glutin::dpi::LogicalSize::new(
+		.with_inner_size(LogicalSize::new(
 			window_size[0],
 			window_size[1],
 		))
 		.with_window_icon(resources::get_glium_icon().ok());
-	let display =
-		Display::new(builder, context, &event_loop).expect("Failed to initialize display");
+	let (window, display) = glium::backend::glutin::SimpleWindowBuilder::new()
+        .set_window_builder(builder)
+        .build(&event_loop);
 
 	let mut imgui = Context::create();
 	imgui.set_ini_filename(None);
@@ -53,9 +55,7 @@ pub fn init(title: &str, window_size: [f64; 2]) -> System {
 
 	let mut platform = WinitPlatform::init(&mut imgui);
 	{
-		let gl_window = display.gl_window();
-		let window = gl_window.window();
-		platform.attach_window(imgui.io_mut(), window, HiDpiMode::Default);
+		platform.attach_window(imgui.io_mut(), &window, HiDpiMode::Default);
 	}
 
 	let hidpi_factor = platform.hidpi_factor();
@@ -84,6 +84,7 @@ pub fn init(title: &str, window_size: [f64; 2]) -> System {
 
 	System {
 		event_loop,
+		window,
 		display,
 		imgui,
 		platform,
@@ -95,10 +96,11 @@ pub fn init(title: &str, window_size: [f64; 2]) -> System {
 impl System {
 	pub fn main_loop<T: 'static + ApplicationGUI, A: 'static + AppBuilder<T>>(
 		self,
-		mut builder: A,
+		mut builder: A
 	) {
 		let System {
 			event_loop,
+			window,
 			display,
 			mut imgui,
 			mut platform,
@@ -110,22 +112,22 @@ impl System {
 		let mut terminate_next_frame = false;
 		let mut proxy: Option<EventLoopProxy<UserEvent>> = None;
 
-		event_loop.run(move |event, _, control_flow| match event {
+		event_loop.run(move |event, window_target| match event {
 			Event::NewEvents(_) => {
 				let now = Instant::now();
 				imgui.io_mut().update_delta_time(now - last_frame);
 				last_frame = now;
 			}
-			Event::MainEventsCleared => {
-				let gl_window = display.gl_window();
+			Event::AboutToWait => {
 				platform
-					.prepare_frame(imgui.io_mut(), gl_window.window())
+					.prepare_frame(imgui.io_mut(), &window)
 					.expect("Failed to prepare frame");
-				gl_window.window().request_redraw();
+				window.request_redraw();
 			}
-			Event::RedrawRequested(_) => {
-				let gl_window = display.gl_window();
-				let window = gl_window.window();
+			Event::WindowEvent {
+				event: WindowEvent::RedrawRequested,
+				..
+			} => {
 				let mut ui = imgui.frame();
 
 				if let Some(app) = &mut application {
@@ -139,7 +141,7 @@ impl System {
 						if let Some(failed_cleanup_path) = builder.cleanup() {
 							application = Some(builder.build_cleanup_error(failed_cleanup_path));
 						} else {
-							*control_flow = ControlFlow::Exit;
+							window_target.exit();
 						}
 					}
 
@@ -156,17 +158,15 @@ impl System {
 						builder.use_temp_dir(true);
 						application = Some(builder.build());
 					}
-				}
-
 				let mut target = display.draw();
 				target.clear_color_srgb(1.0, 1.0, 1.0, 1.0);
-
-				platform.prepare_render(&ui, window);
-				let draw_data = ui.render();
+				platform.prepare_render(&ui, &window);
+				let draw_data = imgui.render();
 				renderer
 					.render(&mut target, draw_data)
 					.expect("Rendering failed");
 				target.finish().expect("Failed to swap buffers");
+				}
 			}
 			event => {
 				match &event {
@@ -175,16 +175,15 @@ impl System {
 						event: window_event,
 					} => {
 						if let Some(app) = &mut application {
-							app.handle_event(window_event);
+							app.handle_event(&window_event);
 						}
 					}
 					_ => {}
 				}
 
-				let gl_window = display.gl_window();
-				platform.handle_event(imgui.io_mut(), gl_window.window(), &event);
+				platform.handle_event(imgui.io_mut(), &window, &event);
 			}
-		});
+		}).expect("EventLoop error");
 	}
 }
 

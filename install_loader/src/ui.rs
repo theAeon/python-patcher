@@ -1,6 +1,6 @@
-use std::io::{self, Write};
+ use std::io::{self, Write};
 use __core::fmt::Display;
-use glium::glutin::event::WindowEvent;
+use imgui_winit_support::winit::event::WindowEvent;
 use imgui::*;
 use tempfile::TempDir;
 use wry::application::event_loop::EventLoopProxy;
@@ -51,7 +51,7 @@ pub trait SimpleUI {
 	fn build_ok_modal<T: AsRef<str>>(&self, modal_name: &str, text: T);
 }
 
-impl<'ui> SimpleUI for Ui<'ui> {
+impl SimpleUI for Ui {
 	fn simple_button(&self, label: &str) -> bool {
 		self.button(label)
 	}
@@ -73,7 +73,7 @@ impl<'ui> SimpleUI for Ui<'ui> {
 	}
 
 	fn build_ok_modal<T: AsRef<str>>(&self, modal_name: &str, text: T) {
-		self.popup_modal(modal_name).build(self, || {
+		self.modal_popup(modal_name, || {
 			self.text(text);
 			if self.button("OK") {
 				self.close_current_popup();
@@ -292,9 +292,7 @@ impl InstallerGUI {
 		}
 
 		// Exit confirmation modal triggered by the above
-		ui.popup_modal(confirm_exit_modal_name)
-			.always_auto_resize(true)
-			.build(ui, || {
+		ui.modal_popup_config(confirm_exit_modal_name).always_auto_resize(true).build(|| {
 				ui.text("Closing this window will terminate the installer!");
 				if ui.button("OK - Quit Installer") {
 					ui.close_current_popup();
@@ -408,7 +406,7 @@ Please download the installer to your Downloads or other known location, then ru
 				);
 
 				// Exit confirmation modal triggered by the above
-				ui.popup_modal(redist_missing_modal_name).build(ui, || {
+				ui.modal_popup_config(redist_missing_modal_name).build(|| {
 					ui.text("You still seem to be missing the redist. Are you sure you want to continue?");
 					if ui.button("Yes, continue anyway") {
 						ui.close_current_popup();
@@ -723,11 +721,11 @@ impl ApplicationGUI for InstallerGUI {
 		}
 
 		// Main window containing the installer
-		Window::new("07th-Mod Installer Launcher")
+		ui.window("07th-Mod Installer Launcher")
 			.position([0.0, 0.0], Condition::Always)
 			.size(self.ui_state.window_size, Condition::Always)
 			.no_decoration() //remove title bar etc. so it acts like the "Main" window of the program
-			.build(ui, || {
+			.build(|| {
 				self.display_ui(ui, proxy);
 			});
 

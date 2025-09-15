@@ -35,9 +35,9 @@ pub fn get_wry_icon() -> Result<wry::application::window::Icon> {
 	)?)
 }
 
-pub fn get_glium_icon() -> Result<glium::glutin::window::Icon> {
+pub fn get_glium_icon() -> Result<imgui_winit_support::winit::window::Icon> {
 	let icon = get_icon()?;
-	Ok(glium::glutin::window::Icon::from_rgba(
+	Ok(imgui_winit_support::winit::window::Icon::from_rgba(
 		icon.data,
 		icon.width,
 		icon.height,
